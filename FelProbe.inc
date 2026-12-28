@@ -1,7 +1,8 @@
-// v6 G4 SHVC playback experiment. Only arm before first input.
+// Experimental webOS 25/26 SHVC playback. Only arm before first input.
 #include "utils/log.h"
 #include <gst/gst.h>
 #include <string>
+#include <fstream>
 
 namespace
 {
@@ -28,6 +29,43 @@ extern "C" {
 #include "felshvc.h"
 }
 
+// Decoder selection adapted from josippapez/dts_restore_plus gstdovifel.c.
+// Some webOS 25 devices already use the newer video decoder.
+static bool FelNewDecoder(int os)
+{
+  if (os == 11)
+    return true;
+  static const bool detected = []() -> bool {
+    constexpr char marker[] = "vx_codec";
+    for (const char* path : {"/lib/firmware/vdec.bin", "/usr/lib/firmware/vdec.bin"})
+    {
+      std::ifstream input(path, std::ios::binary);
+      if (!input) continue;
+      char data[16384 + sizeof(marker)];
+      size_t keep = 0;
+      bool readAny = false;
+      while (input)
+      {
+        input.read(data + keep, 16384);
+        const auto count = input.gcount();
+        if (count <= 0) break;
+        readAny = true;
+        const size_t total = keep + static_cast<size_t>(count);
+        if (std::search(data, data + total, marker, marker + sizeof(marker) - 1) != data + total)
+          return true;
+        keep = std::min(total, sizeof(marker) - 2);
+        std::copy(data + total - keep, data + total, data);
+      }
+      if (readAny && input.eof() && !input.bad()) return false;
+    }
+    guint major{}, minor{}, micro{}, nano{};
+    gst_version(&major, &minor, &micro, &nano);
+    CLog::Log(LOGINFO, "[FEL-DIAG] v11 decoder fallback GStreamer {}.{}.{}", major, minor, micro);
+    return major > 1 || (major == 1 && (minor > 24 || (minor == 24 && micro > 0)));
+  }();
+  return detected;
+}
+
 struct FelLive
 {
   std::unique_ptr<FelShvc, decltype(&felshvc_free)> ctx{nullptr, felshvc_free};
@@ -42,7 +80,7 @@ struct FelLive
     auto* dv = g_object_class_find_property(klass, "dolby-vision-layer");
     GstState current = GST_STATE_NULL, pending = GST_STATE_VOID_PENDING;
     gst_element_get_state(e, &current, &pending, 0);
-    CLog::Log(LOGINFO, "[FEL-DIAG] v10 {} type={} state={} pending={} SHVC={} writable={} DV={}",
+    CLog::Log(LOGINFO, "[FEL-DIAG] v11 {} type={} state={} pending={} SHVC={} writable={} DV={}",
               stage, G_OBJECT_TYPE_NAME(e), int(current), int(pending),
               sh ? FelReadString(e, sh) : "-", bool(sh && (sh->flags & G_PARAM_WRITABLE)),
               dv ? FelReadString(e, dv) : "-");
@@ -58,7 +96,7 @@ struct FelLive
     {
       auto* b = GST_PAD_PROBE_INFO_BUFFER(info);
       if (b)
-        CLog::Log(LOGINFO, "[FEL-DIAG] v10 LX {} buffers={} size={} pts={}",
+        CLog::Log(LOGINFO, "[FEL-DIAG] v11 LX {} buffers={} size={} pts={}",
                   c->side, n, gst_buffer_get_size(b), GST_BUFFER_PTS(b));
     }
     return GST_PAD_PROBE_OK;
@@ -79,7 +117,7 @@ struct FelLive
     if (state <= GST_STATE_READY && sh && (sh->flags & G_PARAM_WRITABLE) &&
         G_PARAM_SPEC_VALUE_TYPE(sh) == G_TYPE_STRING && FelReadString(e, sh) != "el")
       g_object_set(G_OBJECT(e), "shvc-layer", "el", nullptr);
-    CLog::Log(LOGINFO, "[FEL-DIAG] v10 added LX state={} SHVC={}", int(state), FelReadString(e, sh));
+    CLog::Log(LOGINFO, "[FEL-DIAG] v11 added LX state={} SHVC={}", int(state), FelReadString(e, sh));
   }
 
   // Before the first AU, keep the parser in the bin but forward its input
@@ -103,14 +141,14 @@ struct FelLive
             !gst_structure_has_name(gst_caps_get_structure(caps, 0), "video/x-h265"))
         {
           gst_event_unref(event);
-          CLog::Log(LOGERROR, "[FEL-DIAG] v10 relay invalid HEVC caps");
+          CLog::Log(LOGERROR, "[FEL-DIAG] v11 relay invalid HEVC caps");
           return false;
         }
         auto* copy = gst_caps_copy(caps);
         auto* str = gst_caps_get_structure(copy, 0);
         const auto* fmt = gst_structure_get_string(str, "stream-format");
         const auto* alignment = gst_structure_get_string(str, "alignment");
-        CLog::Log(LOGINFO, "[FEL-DIAG] v10 relay caps input={}/{} output=byte-stream/au P8",
+        CLog::Log(LOGINFO, "[FEL-DIAG] v11 relay caps input={}/{} output=byte-stream/au P8",
                   fmt ? fmt : "-", alignment ? alignment : "-");
         gst_structure_remove_field(str, "codec_data");
         gst_structure_set(str, "stream-format", G_TYPE_STRING, "byte-stream",
@@ -128,7 +166,7 @@ struct FelLive
       const bool ok = gst_pad_push_event(src, event);
       if (type == GST_EVENT_CAPS || type == GST_EVENT_SEGMENT ||
           type == GST_EVENT_STREAM_START || type == GST_EVENT_EOS)
-        CLog::Log(LOGINFO, "[FEL-DIAG] v10 relay event={} accepted={}",
+        CLog::Log(LOGINFO, "[FEL-DIAG] v11 relay event={} accepted={}",
                   gst_event_type_get_name(type), ok);
       return ok;
     }
@@ -164,7 +202,7 @@ struct FelLive
         if (existing) gst_event_unref(existing);
         if (!available)
         {
-          CLog::Log(LOGERROR, "[FEL-DIAG] v10 relay missing sticky event {}",
+          CLog::Log(LOGERROR, "[FEL-DIAG] v11 relay missing sticky event {}",
                     gst_event_type_get_name(type));
           return false;
         }
@@ -215,13 +253,13 @@ struct FelLive
       {
         const auto n = ++self.buffers;
         if (n <= 8 || n == 24 || n == 120 || n % 1000 == 0)
-          CLog::Log(LOGINFO, "[FEL-DIAG] v10 relay AU={} size={} pts={}",
+          CLog::Log(LOGINFO, "[FEL-DIAG] v11 relay AU={} size={} pts={}",
                     n, gst_buffer_get_size(buffer), GST_BUFFER_PTS(buffer));
         // Push the original AU through the parser output, with original metadata.
         flow = gst_pad_push(self.src, gst_buffer_ref(buffer));
       }
       if (flow != GST_FLOW_OK && flow != GST_FLOW_FLUSHING)
-        CLog::Log(LOGERROR, "[FEL-DIAG] v10 relay flow={}", int(flow));
+        CLog::Log(LOGERROR, "[FEL-DIAG] v11 relay flow={}", int(flow));
       gst_buffer_unref(buffer);
       GST_PAD_PROBE_INFO_DATA(info) = nullptr;
       GST_PAD_PROBE_INFO_FLOW_RETURN(info) = flow;
@@ -242,7 +280,7 @@ struct FelLive
         if (src) gst_object_unref(src);
         if (sink) gst_object_unref(sink);
         sink = nullptr;
-        CLog::Log(LOGWARNING, "[FEL-DIAG] v10 relay parser topology mismatch");
+        CLog::Log(LOGWARNING, "[FEL-DIAG] v11 relay parser topology mismatch");
         return false;
       }
       auto* relay = new Relay{src};
@@ -250,7 +288,7 @@ struct FelLive
                            GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_BUFFER_LIST | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM |
                            GST_PAD_PROBE_TYPE_EVENT_FLUSH),
                            Transfer, relay, [](gpointer p) { delete static_cast<Relay*>(p); });
-      CLog::Log(LOGINFO, "[FEL-DIAG] v10 relay installed={}", id != 0);
+      CLog::Log(LOGINFO, "[FEL-DIAG] v11 relay installed={}", id != 0);
       if (!id)
       {
         gst_object_unref(sink);
@@ -264,7 +302,7 @@ struct FelLive
   {
     if (!pipeline || !GST_IS_BIN(pipeline))
     {
-      CLog::Log(LOGINFO, "[FEL-DIAG] v10 {} no pipeline bin", stage);
+      CLog::Log(LOGINFO, "[FEL-DIAG] v11 {} no pipeline bin", stage);
       return;
     }
     auto* it = gst_bin_iterate_recurse(GST_BIN(pipeline));
@@ -314,12 +352,12 @@ struct FelLive
         gst_object_unref(relaySink);
         if (armed)
           g_signal_connect(pipeline, "deep-element-added", G_CALLBACK(FelLive::Added), nullptr);
-        CLog::Log(LOGINFO, "[FEL-DIAG] v10 DVBin armed={}", armed);
+        CLog::Log(LOGINFO, "[FEL-DIAG] v11 DVBin armed={}", armed);
       }
       gst_object_unref(bin);
     }
     if (parser) gst_object_unref(parser);
-    CLog::Log(LOGINFO, "[FEL-DIAG] v10 {} elements={} SHVC candidates={} resync={} complete={}",
+    CLog::Log(LOGINFO, "[FEL-DIAG] v11 {} elements={} SHVC candidates={} resync={} complete={}",
               stage, count, found, retries, result == GST_ITERATOR_DONE);
   }
 
@@ -349,7 +387,7 @@ struct FelLive
     return v.empty() || felshvc_push(ctx.get(), FELSHVC_BL, v.data(), v.size(), -1) == FELSHVC_OK;
   }
 
-  explicit FelLive(CDVDStreamInfo& hint)
+  explicit FelLive(CDVDStreamInfo& hint, int os)
   {
     const auto* d = hint.extradata.GetData();
     const size_t n = hint.extradata.GetSize();
@@ -361,16 +399,18 @@ struct FelLive
     if (ctx)
     {
       felshvc_set_buffers(ctx.get(), 10);
-      felshvc_set_webos26(ctx.get(), true);
+      const bool modern = FelNewDecoder(os);
+      CLog::Log(LOGINFO, "[FEL-DIAG] v11 webOS={} newDecoder={}", os, modern);
+      felshvc_set_webos26(ctx.get(), modern);
       if (hint.fpsrate > 0 && hint.fpsscale > 0)
         felshvc_set_rate(ctx.get(), hint.fpsrate, hint.fpsscale);
       if (!Headers(d, n, width))
       {
-        CLog::Log(LOGINFO, "[FEL-DIAG] v10 rejected headers {}", felshvc_reason(ctx.get()));
+        CLog::Log(LOGINFO, "[FEL-DIAG] v11 rejected headers {}", felshvc_reason(ctx.get()));
         ctx.reset();
       }
     }
-    CLog::Log(LOGINFO, "[FEL-DIAG] v10 P7+EL prepared={} width={} extra={}",
+    CLog::Log(LOGINFO, "[FEL-DIAG] v11 P7+EL prepared={} width={} extra={}",
               bool(ctx), width, n);
   }
 
@@ -387,7 +427,7 @@ struct FelLive
   {
     if (failed) return;
     failed = true;
-    CLog::Log(LOGERROR, "[FEL-DIAG] v10 stopped packet={} units={} reason={}", packets, units, reason);
+    CLog::Log(LOGERROR, "[FEL-DIAG] v11 stopped packet={} units={} reason={}", packets, units, reason);
   }
   void Reset()
   {

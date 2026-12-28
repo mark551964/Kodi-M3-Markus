@@ -1,3 +1,11 @@
+# Experimental v11 for webOS 25 — untested on hardware
+
+This branch builds Kodi FEL 25 Test, ID `org.zakugif.kodi.felprobe25`, version 22.90.712. It installs alongside v10 with a separate profile. No hardware verification of v11 yet. Only v10 on a G4 running webOS 26 produced the observations below.
+
+The FEL gate accepts internal versions 10 and 11. On 10 the app checks readable vdec.bin files for vx_codec and falls back to GStreamer version detection, adapted from [josippapez's gstdovifel.c](https://github.com/josippapez/dts_restore_plus/blob/HEAD/webos25/restore/src/gstdovifel.c). Restricted firmware visibility can produce a wrong guess. Version 11 retains the newer decoder path. Look for [FEL-DIAG] v11 in kodi.log. Audio follows v10. Test with the All Layers and Power Rangers samples before trying a film. Stop on artifacts or hangs.
+
+Build inputs are the root scripts and sources plus [.github/workflows/webos.yml](.github/workflows/webos.yml). The v10 patch snapshots, metadata and checksum are historical only. Use the SHA256SUMS attached to the v11 prerelease. The following v10 documentation is retained for attribution, installation settings and comparison.
+
 # Kodi webOS — Dolby Vision FEL + TrueHD Atmos over eARC
 
 > **Unofficial proof of concept (POC). Not for daily use. Not an official Kodi release. No technical support or active maintenance.** Tested on one LG OLED G4; use at your own risk.

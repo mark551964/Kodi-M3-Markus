@@ -14,7 +14,7 @@ patch(cpp, '#include "AudioBypassWebOS.h"', '#include "AudioBypassWebOS.h"\n#inc
 patch(h, "  bool FeedVideoData(const std::shared_ptr<CDVDMsg>& msg);", """  bool FeedVideoData(const std::shared_ptr<CDVDMsg>& msg);
   bool SendFelUnits();""")
 patch(cpp, "  SetupBitstreamConverter(videoHint);", """  m_felLive.reset();
-  const bool felSample = m_webOSVersion == 11 && videoHint.codec == AV_CODEC_ID_HEVC &&
+  const bool felSample = (m_webOSVersion == 10 || m_webOSVersion == 11) && videoHint.codec == AV_CODEC_ID_HEVC &&
       videoHint.dovi.dv_profile == 7 && videoHint.dovi.el_present_flag && !videoHint.cryptoSession &&
       videoHint.width == 3840 && videoHint.height == 2160 && videoHint.extradata &&
       videoHint.extradata.GetSize() >= 23 && videoHint.extradata.GetSize() <= 1048576 &&
@@ -24,10 +24,10 @@ patch(cpp, "  SetupBitstreamConverter(videoHint);", """  m_felLive.reset();
   if (felSample && videoHint.dovi.dv_profile == 8 && m_bitstream &&
       videoHint.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
   {
-    m_felLive = std::make_unique<FelLive>(videoHint);
+    m_felLive = std::make_unique<FelLive>(videoHint, m_webOSVersion);
     if (!m_felLive->ctx) m_felLive.reset();
   }
-  CLog::Log(LOGINFO, "[FEL-DIAG] v10 match={} enabled={} profile={}", felSample,
+  CLog::Log(LOGINFO, "[FEL-DIAG] v11 match={} enabled={} profile={}", felSample,
             bool(m_felLive), int(videoHint.dovi.dv_profile));""")
 patch(cpp, "    if (m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)", "    if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)")
 patch(cpp, "  FlushVideoMessages();\\n  if (m_bitstream)".replace("\\n","\n"), """  FlushVideoMessages();
@@ -46,7 +46,7 @@ patch(cpp, "  // we have an input buffer, fill it.\n  if (data && m_bitstream)",
       if (rc != FELSHVC_OK || (!f.armed && ++f.probing > 32))
       {
         if (f.armed) { f.Fail(felshvc_reason(f.ctx.get())); return true; }
-        CLog::Log(LOGWARNING, "[FEL-DIAG] v10 P8 fallback rc={} reason={}", int(rc), felshvc_reason(f.ctx.get()));
+        CLog::Log(LOGWARNING, "[FEL-DIAG] v11 P8 fallback rc={} reason={}", int(rc), felshvc_reason(f.ctx.get()));
       }
       else if (!f.Pull())
         return true;
@@ -56,7 +56,7 @@ patch(cpp, "  // we have an input buffer, fill it.\n  if (data && m_bitstream)",
           f.Scan(static_cast<GstElement*>(m_pipeline->pipeline), "pre-feed", true);
         if (!f.armed)
         {
-          CLog::Log(LOGWARNING, "[FEL-DIAG] v10 no SHVC activation, P8 fallback");
+          CLog::Log(LOGWARNING, "[FEL-DIAG] v11 no SHVC activation, P8 fallback");
         }
       }
       if (!f.armed)
@@ -116,7 +116,7 @@ patch(cpp, start, """bool CMediaPipelineWebOS::SendFelUnits()
       if (u.fel != f.lastEnhanced && f.transitions < 24)
       {
         ++f.transitions;
-        CLog::Log(LOGINFO, "[FEL-DIAG] v10 unit={} fel={} pts={} reason={}",
+        CLog::Log(LOGINFO, "[FEL-DIAG] v11 unit={} fel={} pts={} reason={}",
                   f.units, u.fel, pts.count(), felshvc_reason(f.ctx.get()));
       }
       f.lastEnhanced = u.fel;
@@ -127,7 +127,7 @@ patch(cpp, start, """bool CMediaPipelineWebOS::SendFelUnits()
       u = {};
       if (f.units == 1 || f.units == 71 || f.units == 358 || f.units % 1500 == 0)
       {
-        CLog::Log(LOGINFO, "[FEL-DIAG] v10 accepted={} flagged={} bytes={} pts={}",
+        CLog::Log(LOGINFO, "[FEL-DIAG] v11 accepted={} flagged={} bytes={} pts={}",
                   f.units, f.enhanced, f.bytes, pts.count());
         if (m_pipeline) f.Scan(static_cast<GstElement*>(m_pipeline->pipeline), "active");
       }

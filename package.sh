@@ -32,8 +32,8 @@ ET.SubElement(tree.getroot(), "addon", optional="true").text = name
 tree.write(manifest, encoding="utf-8", xml_declaration=True)
 PY
 # Allow upgrading the same application without removing the existing profile.
-jq '.version |= (split(".") | .[2] |= (tonumber + 10 | tostring) | join("."))' "$meta" > output/appinfo.json
-jq -e '.version=="22.90.711"' output/appinfo.json
+jq '.version |= (split(".") | .[2] |= (tonumber + 11 | tostring) | join("."))' "$meta" > output/appinfo.json
+jq -e '.version=="22.90.712"' output/appinfo.json
 cp output/appinfo.json "$meta"
 ares-package --no-minify "$PWD/packaging" -o "$PWD/output"
 cd output
