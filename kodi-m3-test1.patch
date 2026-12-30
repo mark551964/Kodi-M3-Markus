@@ -1,0 +1,468 @@
+diff --git a/xbmc/cores/VideoPlayer/FelProbe.inc b/xbmc/cores/VideoPlayer/FelProbe.inc
+index 0acee81..341dc0c 100644
+--- a/xbmc/cores/VideoPlayer/FelProbe.inc
++++ b/xbmc/cores/VideoPlayer/FelProbe.inc
+@@ -24,6 +24,8 @@ std::string FelReadString(GstElement* element, const GParamSpec* spec)
+ #include <vector>
+ #include <algorithm>
+ #include <atomic>
++#include <memory>
++#include <cstdint>
+ #include <cstdlib>
+ extern "C" {
+ #include "felshvc.h"
+@@ -87,10 +89,26 @@ struct FelLive
+     return sh != nullptr;
+   }
+ 
+-  struct Counter { const char* side; unsigned buffers; };
++  struct Progress
++  {
++    std::atomic<std::uint64_t> input{0}, output{0};
++  };
++  std::shared_ptr<Progress> progress = std::make_shared<Progress>();
++  struct Counter
++  {
++    const char* side;
++    unsigned buffers;
++    std::shared_ptr<Progress> progress;
++  };
+   static GstPadProbeReturn Count(GstPad*, GstPadProbeInfo* info, gpointer data)
+   {
+     auto* c = static_cast<Counter*>(data);
++    // Current probe invocation is a buffer; independent atomics avoid touching FelLive
++    // from a streaming callback after a pipeline reload.
++    if (c->side[0] == 's' && c->side[1] == 'r')
++      ++c->progress->output;
++    else
++      ++c->progress->input;
+     const auto n = ++c->buffers;
+     if (n <= 8 || n == 24 || n == 120 || n % 1000 == 0)
+     {
+@@ -101,7 +119,7 @@ struct FelLive
+     }
+     return GST_PAD_PROBE_OK;
+   }
+-  static void Added(GstBin*, GstBin*, GstElement* e, gpointer)
++  static void Added(GstBin*, GstBin*, GstElement* e, gpointer data)
+   {
+     if (std::string(G_OBJECT_TYPE_NAME(e)) != "GstLXVideoDec") return;
+     auto* sh = g_object_class_find_property(G_OBJECT_GET_CLASS(e), "shvc-layer");
+@@ -110,7 +128,7 @@ struct FelLive
+     {
+       auto* pad = gst_element_get_static_pad(e, side);
+       if (!pad) continue;
+-      gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, Count, new Counter{side, 0},
++      gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, Count, new Counter{side, 0, *static_cast<std::shared_ptr<Progress>*>(data)},
+                         [](gpointer p) { delete static_cast<Counter*>(p); });
+       gst_object_unref(pad);
+     }
+@@ -351,7 +369,11 @@ struct FelLive
+           gst_pad_remove_probe(relaySink, relayId);
+         gst_object_unref(relaySink);
+         if (armed)
+-          g_signal_connect(pipeline, "deep-element-added", G_CALLBACK(FelLive::Added), nullptr);
++          g_signal_connect_data(pipeline, "deep-element-added", G_CALLBACK(FelLive::Added),
++                                new std::shared_ptr<Progress>(progress),
++                                [](gpointer p, GClosure*) {
++                                  delete static_cast<std::shared_ptr<Progress>*>(p);
++                                }, static_cast<GConnectFlags>(0));
+         CLog::Log(LOGINFO, "[FEL-DIAG] v11 DVBin armed={}", armed);
+       }
+       gst_object_unref(bin);
+diff --git a/xbmc/cores/VideoPlayer/M3PlaybackPolicy.h b/xbmc/cores/VideoPlayer/M3PlaybackPolicy.h
+new file mode 100644
+index 0000000..2d94646
+--- /dev/null
++++ b/xbmc/cores/VideoPlayer/M3PlaybackPolicy.h
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++#include <cstdint>
++#include <string_view>
++
++namespace M3Playback
++{
++enum class Route { Unknown, Earc, Other };
++constexpr Route ParseRoute(std::string_view value)
++{
++  if (value.empty()) return Route::Unknown;
++  return value == "external_arc" ? Route::Earc : Route::Other;
++}
++constexpr bool AllowEarc(Route route, bool active, bool digitalPassThrough)
++{
++  return route == Route::Earc && active && digitalPassThrough;
++}
++
++// One media restart per changed eligibility, never while paused, loading,
++// or closing. Route loss is applied immediately; acquisition must be stable.
++class RouteRestart
++{
++public:
++  void Reset() { m_pending = false; m_since = -1; }
++  bool Sample(bool bypassOpen, bool eligible, bool ready, std::int64_t nowMs)
++  {
++    if (m_pending || !ready || bypassOpen == eligible)
++    {
++      m_since = -1;
++      return false;
++    }
++    if (!eligible)
++    {
++      m_pending = true;
++      return true;
++    }
++    if (m_since < 0) m_since = nowMs;
++    if (nowMs - m_since < 500) return false;
++    m_pending = true;
++    return true;
++  }
++  bool Pending() const { return m_pending; }
++private:
++  bool m_pending{false};
++  std::int64_t m_since{-1};
++};
++
++enum class ResumeResult { Waiting, Healthy, Recover, Inconclusive };
++struct Sample
++{
++  std::int64_t nowMs, positionMs;
++  std::uint64_t input, output;
++};
++class ResumeWatch
++{
++public:
++  void Arm(Sample sample) { m_start = sample; m_armed = sample.output > 0; }
++  void Cancel() { m_armed = false; }
++  bool Armed() const { return m_armed; }
++  ResumeResult Check(Sample sample)
++  {
++    if (!m_armed) return ResumeResult::Inconclusive;
++    if (sample.input < m_start.input || sample.output < m_start.output ||
++        sample.positionMs < m_start.positionMs)
++    {
++      Cancel();
++      return ResumeResult::Inconclusive;
++    }
++    if (sample.output > m_start.output)
++    {
++      Cancel();
++      return ResumeResult::Healthy;
++    }
++    const auto elapsed = sample.nowMs - m_start.nowMs;
++    if (elapsed >= 4000 && elapsed <= 6000 &&
++        sample.input - m_start.input >= 12 &&
++        sample.positionMs - m_start.positionMs >= 2000)
++    {
++      Cancel();
++      return ResumeResult::Recover;
++    }
++    if (elapsed >= 6000)
++    {
++      Cancel();
++      return ResumeResult::Inconclusive;
++    }
++    return ResumeResult::Waiting;
++  }
++  std::int64_t RewindMs(Sample sample) const
++  {
++    // Relative seek to the resume point, never a large rewind.
++    const auto delta = sample.positionMs - m_start.positionMs;
++    if (delta <= 0) return 0;
++    return delta > 6000 ? 6000 : delta;
++  }
++private:
++  bool m_armed{false};
++  Sample m_start{};
++};
++}
+diff --git a/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp b/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp
+index a3ac731..af8ba1a 100644
+--- a/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp
++++ b/xbmc/cores/VideoPlayer/MediaPipelineWebOS.cpp
+@@ -381,6 +381,7 @@ void CMediaPipelineWebOS::OpenAudioBypass(CDVDStreamInfo& audioHint)
+     else
+       m_audioCodec = nullptr;
+   }
++  m_routeRestart.Reset();
+   m_bypassActive.store(m_audioBypass != nullptr);
+   CLog::Log(LOGINFO, "[EARC-DIAG] v9 codec={} profile={} bypass={} bitstream={} decoder={}",
+             static_cast<int>(audioHint.codec), audioHint.profile, m_audioBypass != nullptr,
+@@ -390,17 +391,24 @@ void CMediaPipelineWebOS::OpenAudioBypass(CDVDStreamInfo& audioHint)
+ 
+ void CMediaPipelineWebOS::UpdateAudioBypass()
+ {
+-  if (!m_audioBypass)
++  const bool ready = m_loaded && !m_audioClosed && !m_paused && !m_feedingPaused;
++  const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
++      std::chrono::steady_clock::now().time_since_epoch()).count();
++  const bool eligible = UsesAudioBypass(m_audioHint);
++  if (m_routeRestart.Sample(bool(m_audioBypass), eligible, ready, nowMs))
+   {
+-    if (!m_paused && !std::exchange(m_audioBypassable, UsesAudioBypass(m_audioHint)) &&
+-        m_audioBypassable)
+-      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_RESTART);
+-    return;
++    CLog::Log(LOGINFO, "[M3-AUDIO] Restart at playback position: bypass={} eligible={}",
++              bool(m_audioBypass), eligible);
++    CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_RESTART);
+   }
++  if (!m_audioBypass || m_routeRestart.Pending())
++    return;
+ 
+   if (m_audioBypass->IsBitstream() || m_audioBypass->IsDecoding())
+   {
+-    const bool passthrough = CAudioBypassWebOS::GetPassthroughType(m_audioHint).has_value();
++    const bool passthrough = CAudioBypassWebOS::GetPassthroughType(m_audioHint).has_value() &&
++        CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
++            CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH);
+     if (m_audioBypass->IsDecoding() && passthrough)
+     {
+       m_audioCodec = nullptr;
+@@ -678,6 +686,8 @@ void CMediaPipelineWebOS::ResetTiming()
+ 
+ void CMediaPipelineWebOS::ResetBuffers()
+ {
++  m_resumeRequested.store(false);
++  m_resumeWatch.Cancel();
+   if (m_audioBypass)
+     m_audioBypass->Flush();
+   FlushAudioMessages();
+@@ -770,7 +780,9 @@ void CMediaPipelineWebOS::SetSpeed(const int speed)
+   if (!m_loaded)
+     return;
+ 
+-  m_paused = speed == DVD_PLAYSPEED_PAUSE;
++  const bool wasPaused = m_paused.exchange(speed == DVD_PLAYSPEED_PAUSE);
++  if (speed != DVD_PLAYSPEED_NORMAL)
++    m_resumeRequested.store(false);
+   if (m_audioBypass)
+     m_audioBypass->SetPlaying(speed == DVD_PLAYSPEED_NORMAL);
+ 
+@@ -783,9 +795,11 @@ void CMediaPipelineWebOS::SetSpeed(const int speed)
+ 
+   RequestAudioDevice(true);
+ 
++  bool played = false;
+   if (speed == DVD_PLAYSPEED_NORMAL)
+   {
+-    if (!m_mediaAPIs->Play())
++    played = m_mediaAPIs->Play();
++    if (!played)
+     {
+       CLog::LogF(LOGERROR, "Play failed");
+       RequestAudioDevice(false);
+@@ -800,6 +814,8 @@ void CMediaPipelineWebOS::SetSpeed(const int speed)
+ 
+   if (!m_mediaAPIs->SetPlayRate(output.c_str()))
+     CLog::LogF(LOGERROR, "SetPlayRate failed");
++  else if (wasPaused && played && speed == DVD_PLAYSPEED_NORMAL)
++    m_resumeRequested.store(true);
+ }
+ 
+ double CMediaPipelineWebOS::GetCurrentPts() const
+@@ -1191,6 +1207,11 @@ std::string CMediaPipelineWebOS::SetupAudio(CDVDStreamInfo& audioHint, CVariant&
+     {
+       codecName = "AC3 PLUS";
+       setAC3PlusInfo(audioHint, optInfo);
++      if (WebOSTVPlatformConfig::IsNonEarcOutput())
++      {
++        optInfo["ac3PlusInfo"]["channels"] = 2;
++        optInfo["ac3PlusInfo"]["frequency"] = SelectTranscodingSampleRate(audioHint.samplerate) / 1000.0;
++      }
+     }
+ 
+     return codecName;
+@@ -1462,6 +1483,56 @@ void CMediaPipelineWebOS::FinishSeekOnStateUpdate()
+     m_timing.seek = SeekState::NONE;
+ }
+ 
++// Observe actual decoder output as well as Kodi's clock. A stalled output with
++// new decoder input after resume gets at most one ordinary accurate seek.
++void CMediaPipelineWebOS::CheckFelResume()
++{
++  if (!m_loaded || m_videoClosed || m_paused || m_feedingPaused || !m_felLive ||
++      !m_felLive->armed || m_felLive->failed || m_felLive->draining ||
++      m_pendingStart || m_pendingSeekPosition.load() != NO_PTS ||
++      m_messageQueueParent.GetPacketCount(CDVDMsg::PLAYER_SEEK) != 0 ||
++      m_messageQueueParent.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) != 0)
++  {
++    m_resumeWatch.Cancel();
++    // Pending startup/seek is not evidence of a freeze. Do not recover it.
++    m_resumeRequested.store(false);
++    return;
++  }
++  if (!m_resumeRequested.load() && !m_resumeWatch.Armed())
++    return;
++  const auto progress = m_felLive->progress;
++  const M3Playback::Sample sample{
++      std::chrono::duration_cast<std::chrono::milliseconds>(
++          std::chrono::steady_clock::now().time_since_epoch()).count(),
++      std::chrono::duration_cast<std::chrono::milliseconds>(m_pts.load()).count(),
++      progress->input.load(), progress->output.load()};
++  if (m_resumeRequested.exchange(false))
++  {
++    m_resumeWatch.Arm(sample);
++    CLog::Log(LOGINFO, "[M3-RESUME] armed={} input={} output={} position_ms={}",
++              m_resumeWatch.Armed(), sample.input, sample.output, sample.positionMs);
++    return;
++  }
++  const auto result = m_resumeWatch.Check(sample);
++  if (result == M3Playback::ResumeResult::Healthy)
++    CLog::Log(LOGINFO, "[M3-RESUME] decoder output advancing");
++  else if (result == M3Playback::ResumeResult::Inconclusive)
++    CLog::Log(LOGINFO, "[M3-RESUME] no conclusive decoder stall; input={} output={} position_ms={}",
++              sample.input, sample.output, sample.positionMs);
++  else if (result == M3Playback::ResumeResult::Recover)
++  {
++    CDVDMsgPlayerSeek::CMode mode;
++    mode.relative = true;
++    mode.time = -m_resumeWatch.RewindMs(sample);
++    mode.backward = true;
++    mode.accurate = true;
++    mode.sync = true;
++    mode.trickplay = true;
++    CLog::Log(LOGWARNING, "[M3-RESUME] decoder stalled; one recovery seek {}ms", mode.time);
++    m_messageQueueParent.Put(std::make_shared<CDVDMsgPlayerSeek>(mode));
++  }
++}
++
+ void CMediaPipelineWebOS::PollPlaybackPosition()
+ {
+   if (!m_loaded || m_videoClosed || !m_mediaAPIs->player)
+@@ -1960,6 +2031,7 @@ void CMediaPipelineWebOS::Process()
+     m_videoGate.Checkpoint();
+ 
+     PollPlaybackPosition();
++    CheckFelResume();
+ 
+     std::shared_ptr<CDVDMsg> msg = nullptr;
+     int priority = 0;
+@@ -2066,6 +2138,8 @@ void CMediaPipelineWebOS::ProcessAudio()
+                 dstFormat.m_frames = MIN_AUDIO_RESAMPLE_BUFFER_SIZE;
+               else
+               {
++                if (WebOSTVPlatformConfig::IsNonEarcOutput())
++                  dstFormat.m_channelLayout = AE_CH_LAYOUT_2_0;
+                 dstFormat.m_sampleRate = SelectTranscodingSampleRate(dstFormat.m_sampleRate);
+                 dstFormat.m_dataFormat = AE_FMT_FLOATP;
+                 dstFormat.m_streamInfo.m_type = WebOSTVPlatformConfig::SupportsEAC3()
+@@ -2084,7 +2158,8 @@ void CMediaPipelineWebOS::ProcessAudio()
+                   settings->GetNumber(CSettings::SETTING_AUDIOOUTPUT_MIXSUBLEVEL) / 100.0;
+               m_audioResample->Create(
+                   0, m_audioBypass && dstFormat.m_channelLayout.Count() == 8,
+-                  settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_STEREOUPMIX),
++                  (m_audioBypass || !WebOSTVPlatformConfig::IsNonEarcOutput()) &&
++                      settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_STEREOUPMIX),
+                   !settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_MAINTAINORIGINALVOLUME),
+                   static_cast<float>(sublevel));
+               m_audioResample->FillBuffer();
+diff --git a/xbmc/cores/VideoPlayer/MediaPipelineWebOS.h b/xbmc/cores/VideoPlayer/MediaPipelineWebOS.h
+index 9359b3c..efce845 100644
+--- a/xbmc/cores/VideoPlayer/MediaPipelineWebOS.h
++++ b/xbmc/cores/VideoPlayer/MediaPipelineWebOS.h
+@@ -10,6 +10,7 @@
+ 
+ #include "DVDCodecs/Video/DVDVideoCodec.h"
+ #include "DVDMessageQueue.h"
++#include "M3PlaybackPolicy.h"
+ #include "DVDStreamInfo.h"
+ #include "IVideoPlayer.h"
+ #include "cores/AudioEngine/Utils/AELimiter.h"
+@@ -399,6 +400,7 @@ private:
+   bool UpdatePlaybackPosition(std::chrono::nanoseconds pts);
+   void FinishSeekOnStateUpdate();
+   void PollPlaybackPosition();
++  void CheckFelResume();
+ 
+   /**
+    * @brief Send HDR metadata to media pipeline.
+@@ -589,7 +591,9 @@ private:
+   std::unique_ptr<CAEEncoderFFmpeg> m_audioEncoder{nullptr};
+   std::unique_ptr<CAudioBypassWebOS> m_audioBypass{nullptr};
+   std::atomic<bool> m_bypassActive{false};
+-  bool m_audioBypassable{true};
++  M3Playback::RouteRestart m_routeRestart;
++  std::atomic<bool> m_resumeRequested{false};
++  M3Playback::ResumeWatch m_resumeWatch; // video worker (or gated reset) only
+   std::atomic<bool> m_paused{false};
+   CAELimiter m_audioLimiter;
+   std::atomic<unsigned long> m_droppedFrames{0};
+diff --git a/xbmc/platform/linux/WebOSTVPlatformConfig.cpp b/xbmc/platform/linux/WebOSTVPlatformConfig.cpp
+index 1506d75..9d4e993 100644
+--- a/xbmc/platform/linux/WebOSTVPlatformConfig.cpp
++++ b/xbmc/platform/linux/WebOSTVPlatformConfig.cpp
+@@ -164,6 +164,31 @@ bool WebOSTVPlatformConfig::SupportsEAC3()
+ 
+ void WebOSTVPlatformConfig::LoadSoundOutputStatus()
+ {
++  // ARC activation/EDID do not prove that eARC is the selected output.
++  m_requestContextLiveOutput->pub = true;
++  m_requestContextLiveOutput->multiple = true;
++  m_requestContextLiveOutput->callback = [](LSHandle*, LSMessage* msg, void*) -> bool
++  {
++    CVariant parsed;
++    const bool valid = CJSONVariantParser::Parse(HLunaServiceMessage(msg), parsed);
++    if (valid && !parsed.isMember("soundOutput") &&
++        !(parsed.isMember("returnValue") && !parsed["returnValue"].asBoolean()))
++      return true; // Subscription acknowledgement or partial event.
++    const auto route = valid && parsed.isMember("soundOutput") &&
++                       (!parsed.isMember("returnValue") || parsed["returnValue"].asBoolean())
++                           ? M3Playback::ParseRoute(parsed["soundOutput"].asString())
++                           : M3Playback::Route::Unknown;
++    const auto previous = m_liveRoute.exchange(route);
++    if (!m_liveRouteReported.exchange(true) || previous != route)
++      CLog::Log(LOGINFO, "[M3-AUDIO] output={} route={}",
++                valid ? parsed["soundOutput"].asString() : std::string{},
++                static_cast<int>(route));
++    return true;
++  };
++  if (HLunaServiceCall("luna://com.webos.service.audio/getSoundOutput",
++                       R"({"subscribe":true})", m_requestContextLiveOutput.get()))
++    CLog::Log(LOGWARNING, "[M3-AUDIO] Output subscription failed; eARC bypass disabled");
++
+   m_requestContextSoundOutput->pub = true;
+   m_requestContextSoundOutput->multiple = true;
+   m_requestContextSoundOutput->callback = [](LSHandle* sh, LSMessage* msg, void* ctx) -> bool
+@@ -183,7 +208,8 @@ void WebOSTVPlatformConfig::LoadSoundOutputStatus()
+ 
+ bool WebOSTVPlatformConfig::SupportsEARCPassthrough()
+ {
+-  return m_eARCActive && m_digitalPassThrough;
++  return M3Playback::AllowEarc(m_liveRoute.load(), m_eARCActive.load(),
++                               m_digitalPassThrough.load());
+ }
+ 
+ bool WebOSTVPlatformConfig::SupportsEARCFormat(std::string_view type)
+diff --git a/xbmc/platform/linux/WebOSTVPlatformConfig.h b/xbmc/platform/linux/WebOSTVPlatformConfig.h
+index 9c785e1..acde515 100644
+--- a/xbmc/platform/linux/WebOSTVPlatformConfig.h
++++ b/xbmc/platform/linux/WebOSTVPlatformConfig.h
+@@ -8,6 +8,8 @@
+ 
+ #pragma once
+ 
++#include "cores/VideoPlayer/M3PlaybackPolicy.h"
++
+ #include <atomic>
+ #include <cstdint>
+ #include <memory>
+@@ -28,6 +30,10 @@ private:
+   static inline std::unique_ptr<HContext, HContextDeleter> m_requestContextARC{new HContext{}};
+   static inline std::unique_ptr<HContext, HContextDeleter> m_requestContextSoundOutput{
+       new HContext{}};
++  static inline std::unique_ptr<HContext, HContextDeleter> m_requestContextLiveOutput{
++      new HContext{}};
++  static inline std::atomic<M3Playback::Route> m_liveRoute{M3Playback::Route::Unknown};
++  static inline std::atomic<bool> m_liveRouteReported{false};
+   static inline std::atomic<bool> m_eAC3Supported{false};
+   static inline std::atomic<bool> m_eARCActive{false};
+   static inline std::atomic<unsigned int> m_eARCFormats{0};
+@@ -43,6 +49,7 @@ public:
+   static bool SupportsHDR();
+   static bool SupportsEAC3();
+   static bool SupportsEARCPassthrough();
++  static bool IsNonEarcOutput() { return m_liveRoute.load() != M3Playback::Route::Earc; }
+   static bool SupportsEARCFormat(std::string_view type);
+   static unsigned int GetEARCPCMRate(unsigned int channels, unsigned int sampleRate);
+ };

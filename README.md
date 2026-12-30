@@ -1,3 +1,11 @@
+# LG M3 23er Markus-Version (Test 1)
+
+Experimental personal fork based on the exact v11-webos25-poc tag. See [README-M3-TEST.md](README-M3-TEST.md) for all changes, build instructions and limitations. No official Kodi release.
+
+---
+
+Original upstream documentation follows (historical context and credits).
+
 # Experimental v11 for webOS 25 — untested on hardware
 
 This branch builds Kodi FEL 25 Test, ID `org.zakugif.kodi.felprobe25`, version 22.90.712. It installs alongside v10 with a separate profile. No hardware verification of v11 yet. Only v10 on a G4 running webOS 26 produced the observations below.
@@ -104,3 +112,4 @@ I am sharing this as a spare-time holiday experiment in the hope that experience
 Please do not send me private support messages, logs or requests for fixes. I appreciate your understanding, and I hope that the work can contribute to the wider Kodi and webOS community.
 
 Thank you to everyone who made this experiment possible!
+
