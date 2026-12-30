@@ -1,13 +1,11 @@
-name: Kodi FEL v11 webOS 25 + eARC
+name: Kodi M3 Test 1 (webOS 25)
 on:
-  push:
-    branches: [webos25-poc]
-    paths: ['.github/workflows/webos.yml', 'build.sh', 'package.sh', 'FelProbe.inc','felshvc.c','felshvc.h','probe.py']
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: kodi-fel-diag
+  group: kodi-m3-test1
   cancel-in-progress: false
 env:
   KODI_SHA: fcb9eae8e1cbda6327230b70a2942eafcaed74f5
@@ -27,11 +25,15 @@ jobs:
         run: |
           bash -n build.sh
           bash -n package.sh
+          bash -n brand.sh
+          python3 -m py_compile m3_patch.py brand-modv2.py package-modv2.py
+          c++ -std=c++20 -Wall -Wextra -Werror -pedantic -I. m3_policy_test.cpp -o /tmp/m3_policy_test
+          /tmp/m3_policy_test
       - uses: actions/cache/restore@v6
         id: bundle
         with:
           path: bundle/kodi.tar
-          key: bundle-fel-probe-v1-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','FelProbe.inc','felshvc.c','felshvc.h','probe.py','.github/workflows/webos.yml') }}
+          key: bundle-m3-test1-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','FelProbe.inc','felshvc.c','felshvc.h','probe.py','m3_patch.py','M3PlaybackPolicy.h','brand.sh','brand-modv2.py','m3_policy_test.cpp','.github/workflows/webos.yml') }}
       - uses: actions/cache/restore@v6
         if: steps.bundle.outputs.cache-hit != 'true'
         id: sdk
@@ -41,11 +43,16 @@ jobs:
       - name: Prepare source and verify SDK
         if: steps.bundle.outputs.cache-hit != 'true'
         run: |
-          sed -i 's/org\.zakugif\.kodi\.earc/org.zakugif.kodi.felprobe25/g; s/Kodi eARC Test/Kodi FEL 25 Test/g' build.sh
+          sed -i 's/org\.zakugif\.kodi\.earc/org.markus.kodi.m3test/g; s/Kodi eARC Test/LG M3 23er Markus-Version/g' build.sh
           bash build.sh setup
+          sudo apt-get install -y imagemagick fonts-dejavu-core
+          bash brand.sh kodi
           cp FelProbe.inc felshvc.c felshvc.h kodi/xbmc/cores/VideoPlayer/
           python3 probe.py
-          cp FelProbe.inc probe.py felshvc.c felshvc.h output/
+          python3 m3_patch.py
+          cp kodi/xbmc/cores/VideoPlayer/FelProbe.inc output/FelProbe.inc
+          cp probe.py m3_patch.py M3PlaybackPolicy.h brand.sh brand-modv2.py felshvc.c felshvc.h output/
+          sha256sum m3_patch.py M3PlaybackPolicy.h brand.sh >> output/source.txt
           git -C kodi diff > output/kodi-fel.patch
       - uses: actions/cache/save@v6
         if: steps.bundle.outputs.cache-hit != 'true' && steps.sdk.outputs.cache-hit != 'true'
@@ -133,7 +140,7 @@ jobs:
       - name: Preserve compiled Kodi before packaging
         uses: actions/upload-artifact@v7
         with:
-          name: Kodi-FEL-probe-compiled-fcb9eae
+          name: Kodi-M3-Test1-compiled-fcb9eae
           path: bundle/kodi.tar
           overwrite: true
           retention-days: 7
@@ -172,7 +179,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: Kodi-FEL-probe-compiled-fcb9eae
+          name: Kodi-M3-Test1-compiled-fcb9eae
           path: bundle
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
@@ -180,37 +187,50 @@ jobs:
         run: |
           npm install --prefix "$HOME/ares" @webos-tools/cli@3.2.6
           export PATH="$HOME/ares/node_modules/.bin:$PATH"
-          sed -i 's/org\.zakugif\.kodi\.earc/org.zakugif.kodi.felprobe25/g; s/Kodi eARC Test/Kodi FEL 25 Test/g; s/\[\.\]earc/[.]felprobe25/g' package.sh
+          sed -i 's/org\.zakugif\.kodi\.earc/org.markus.kodi.m3test/g; s/Kodi eARC Test/LG M3 23er Markus-Version/g; s/org\[\.\]zakugif\[\.\]kodi\[\.\]earc/org[.]markus[.]kodi[.]m3test/g' package.sh
+          sed -i 's/tonumber + 11/tonumber + 12/g; s/22.90.712/22.90.713/g' package.sh
           bash package.sh
+          test -s output/org.markus.kodi.m3test_22.90.713_arm.ipk
+          jq -e '.title=="LG M3 23er Markus-Version"' output/appinfo.json
+          grep -E '(^|/)media/(applaunch_screen[.]png|splash[.]jpg|vendor_logo_markus[.]png)$' "$RUNNER_TEMP/ipk-files.txt" | sort -u
+          for asset in applaunch_screen.png splash.jpg vendor_logo_markus.png; do
+            grep -F "/media/$asset" "$RUNNER_TEMP/ipk-files.txt" >/dev/null
+          done
       - uses: actions/upload-artifact@v7
         with:
-          name: Kodi-FEL-webOS25-v11
+          name: Kodi-M3-Test1-webOS25
           path: output/
           overwrite: true
           if-no-files-found: error
           retention-days: 7
 
-  release:
-    needs: ipk
+  skin:
+    name: Optional Estuary Mod V2 test package
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      actions: read
+    timeout-minutes: 10
+    env:
+      SKIN_SHA: c1b26be6a7688541abb361f7812b1c5dd6229a3d
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: Kodi-FEL-webOS25-v11
-          path: checked
-      - name: Publish verified experimental IPK
-        working-directory: checked
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          persist-credentials: false
+      - name: Fetch pinned skin and check Kodi API requirements
         run: |
-          set -euo pipefail
-          pkg=org.zakugif.kodi.felprobe25_22.90.712_arm.ipk
-          test -s "$pkg"
-          sha256sum "$pkg" | cmp - SHA256SUMS
-          gh release create v11-webos25-poc "$pkg" SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Kodi FEL + eARC v11 | webOS 25 experimental" \
-            --notes "Unofficial, untested on webOS 25. Separate application ID. Experimental decoder detection for single-track Profile 7 FEL MKV. TrueHD requires compatible eARC hardware and Pass Through. No root required. Stop playback on corruption or hangs. See the tagged README for setup, credits and limitations. No support or log submissions, please."
+          git init -q skin-src
+          git -C skin-src fetch --depth 1 https://github.com/b-jesch/skin.estuary.modv2.git "$SKIN_SHA"
+          git -C skin-src checkout --detach FETCH_HEAD
+          test "$(git -C skin-src rev-parse HEAD)" = "$SKIN_SHA"
+          for api in xbmc.gui xbmc.python; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/Redgrave961/xbmc/$KODI_SHA/addons/$api/addon.xml" -o "$api.xml"
+          done
+          python3 package-modv2.py skin-src xbmc.gui.xml xbmc.python.xml skin-output/skin.estuary.modv2-M3-23-Test.zip
+          cp skin-src/LICENSE.txt skin-output/
+          printf 'Skin: https://github.com/b-jesch/skin.estuary.modv2/tree/%s\nKodi: https://github.com/Redgrave961/xbmc/tree/%s\n' "$SKIN_SHA" "$KODI_SHA" > skin-output/SOURCE.txt
+          cd skin-output
+          sha256sum *.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Estuary-ModV2-M3-23-Test
+          path: skin-output/
+          retention-days: 7
+          if-no-files-found: error
