@@ -1,17 +1,15 @@
-# Kodi M3 Test 1 – Entwicklungsstand 30.12.2026
+# Kodi M3 Test 1 – webOS 26 (31.12.2026)
 
-**Kein installierbares IPK.** Dies ist ein reproduzierbarer Quellcode-Aufbau,
-ein zusätzlicher Patch und ein manueller GitHub-Actions-Build. ARM-Kompilierung
-und Tests am Fernseher stehen noch aus.
+**Experimenteller Kodi-23-Alpha-Build für webOS 26.** Die IPK steht nach erfolgreicher ARM-Kompilierung im GitHub-Actions-Artefakt bereit. Tests am M3 mit webOS 26 stehen noch aus. Die webOS-25-Version bleibt unverändert.
 
 Basis und Ziel:
 - Zaku-gif/Kodi-WebOS-FEL-eARC, Tag v11-webos25-poc,
   https://github.com/Zaku-gif/Kodi-WebOS-FEL-eARC/tree/v11-webos25-poc
 - zugrunde liegender Kodi-Commit: Redgrave961/xbmc
   fcb9eae8e1cbda6327230b70a2942eafcaed74f5.
-- Ziel: LG OLED M3, webOS 25 (intern 10.3.1), KEF X iO über eARC und Bluetooth.
-- Neue App-ID: org.markus.kodi.m3test, Anzeigename LG M3 23er Markus-Version.
-  Geplanter Paketname: org.markus.kodi.m3test_22.90.713_arm.ipk.
+- Ziel: LG OLED M3, webOS 26 (intern 11.2.0), Firmware 43.22.04, KEF X iO über eARC und Bluetooth.
+- Neue App-ID: org.markus.kodi.m3test26, Anzeigename LG M3 23er Markus-Version (webOS 26).
+  Geplanter Paketname: org.markus.kodi.m3test26_22.90.714_arm.ipk.
   Die vorhandenen Kodi-Apps werden nicht ersetzt.
 
 ## Was geändert wurde
@@ -46,8 +44,8 @@ Basis und Ziel:
 5. Persönliche Kennzeichnung (brand.sh): originaler Kodi-Schriftzug mit
    dem Zusatz „LG M3 23er Markus-Version“ auf dem LG-App-Startbild, dem
    Kodi-Splash und dem Home-Logo des integrierten Estuary. Die LG-App-Kachel
-   trägt den vollständigen Namen; im kleinen Icon steht „M3 23“.
-   Die Test-App hat eine eigene ID (org.markus.kodi.m3test), getrennt von den vorhandenen Kodi-Apps.
+   trägt den vollständigen Namen mit dem Zusatz „(webOS 26)“; im kleinen Icon steht „M3 23“.
+   Die Test-App hat eine eigene ID (org.markus.kodi.m3test26), getrennt von den vorhandenen Kodi-Apps.
    Für Estuary Mod V2 Piers (22.0+piers.5, b-jesch Commit
    c1b26be6a7688541abb361f7812b1c5dd6229a3d) sind die API-Anforderungen
    xbmc.gui 5.18.0 und xbmc.python 3.0.1 bereits mit Kodi 23 kompatibel:
@@ -61,7 +59,7 @@ Basis und Ziel:
    vorab sichern. Nicht in Kodi 22 installieren. Skinshortcuts und andere
    ursprüngliche Abhängigkeiten müssen im Testprofil verfügbar sein.
    Die tatsächliche Laufzeitkompatibilität mit Kodi 23 bleibt zu testen.
-6. Original-FEL/SHVC-Konverter, dessen webOS-25-Erkennung und TrueHD-Übertragung
+6. Original-FEL/SHVC-Konverter, dessen webOS-26-Decoderpfad und TrueHD-Übertragung
    bleiben erhalten. Keine funktionale Änderung an Skin-API, TV-Firmware, Jailer-Fix oder
    vorhandenen Profilen. Der Build übernimmt weiterhin den Jailer-Fix aus
    der ursprünglichen v11-Buildkette; bei seinem Dialog nur nach Anleitung
@@ -81,13 +79,13 @@ Kodi-Basis (nicht nochmals anwenden, wenn m3_patch.py bereits lief).
    ursprünglichen Workflow: nur manuell startbar, keine Veröffentlichung
    eines Releases. Die originalen build.sh, package.sh und probe.py bleiben
    unverändert; der Workflow passt Branding und Paketversion beim Build an.
-3. Commit auf der Standardbranch, Actions aktivieren und unter Actions
-   "Kodi M3 Test 1 (webOS 25)" > Run workflow wählen. Ausschließlich
+3. Unter Actions "Kodi M3 Test 1 (webOS 26)" > Run workflow wählen.
+   Den Zweig markus-webos26-test auswählen. Ausschließlich
    GitHub-hosted Ubuntu-24.04-Runner verwenden, nicht am Fernseher oder
    ungeprüft auf dem eigenen PC ausführen. Das ursprüngliche Setup-Skript
    installiert Abhängigkeiten und entfernt nicht benötigte SDKs auf dem Runner.
 4. Bei erfolgreichem Compile- und Package-Job das Artefakt
-   Kodi-M3-Test1-webOS25 herunterladen und entpacken. Es enthält IPK,
+   Kodi-M3-Test1-webOS26 herunterladen und entpacken. Es enthält IPK,
    Quellcode-Hinweise und SHA256SUMS. Hash nachprüfen.
    Parallel entsteht das separate Skin-Artefakt Estuary-ModV2-M3-23-Test.
 5. Erst danach die IPK als separate App installieren. Vor Erstinstallation
@@ -95,7 +93,7 @@ Kodi-Basis (nicht nochmals anwenden, wenn m3_patch.py bereits lief).
    Material, nicht mit dem wertvollen Produktivprofil; erst nach
    bestätigter Stabilität Benutzerdaten selektiv übernehmen.
 
-## Am LG M3 per Root-SSH bestätigt
+## Am LG M3 mit webOS 25 per Root-SSH bestätigt
 
 | Tonausgabe | soundOutput | arcActivation |
 |---|---|---|
@@ -124,12 +122,12 @@ Kontext muss beim Test trotzdem bestätigt werden.
 - Vollständige ARM-Kompilierung, Laufzeitzugriff der Kodi-App auf den
   Luna-Dienst und Verhalten bei Bluetooth/eARC-Wechsel sind noch ungetestet.
   Ein Root-SSH-Ergebnis bestätigt nur die API des Fernsehers, nicht deren
-  Berechtigungen im Kodi-App-Kontext.
+  Berechtigungen im Kodi-App-Kontext. Die Werte müssen auf webOS 26 erneut überprüft werden.
 - Keine automatische Fallback-Klassifikation für unbekannte Output-Namen:
   wenn der Luna-Dienst nicht zugänglich ist, bleibt eARC-Bypass deaktiviert.
   Das ist absichtlich konservativ und muss am M3 geprüft werden.
 
-## Testplan (M3)
+## Testplan (M3, webOS 26)
 
 1. KEF eARC: Passthrough in Kodi und Digital Sound Output "Pass Through"
    im LG aktivieren. Mit bekannten FEL-/TrueHD-Testclips prüfen, ob
@@ -143,7 +141,7 @@ Kontext muss beim Test trotzdem bestätigt werden.
 4. FEL-Testclip erneut; HDR10-, Dolby Vision P8- und SDR-Film testen,
    um Regressionen auszuschließen. Bei Bildfehlern oder Hängern stoppen.
 5. Log am TV (nur lesen):
-   grep -E '\[(M3-AUDIO|M3-RESUME|FEL-DIAG|EARC-DIAG)\]' /media/developer/apps/usr/palm/applications/org.markus.kodi.m3test/.kodi/temp/kodi.log | tail -n 100
+   grep -E '\[(M3-AUDIO|M3-RESUME|FEL-DIAG|EARC-DIAG)\]' /media/developer/apps/usr/palm/applications/org.markus.kodi.m3test26/.kodi/temp/kodi.log | tail -n 100
 
 Lizenz: Kodi-Änderungen unter GPL-2.0-or-later; die ursprünglichen
 Dateien und Lizenz-/Copyright-Hinweise des v11-Projekts bleiben bestehen.
