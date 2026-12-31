@@ -1,6 +1,8 @@
-# LG M3 23er Markus-Version – webOS 26 (Test 1)
+# LG M3 23er Markus-Version – webOS 26 / Firmware 43.22.04 (Test 1)
 
-Experimental Kodi 23 alpha build for the LG OLED M3 on **webOS 26 (11.2.0)**, firmware 43.22.04. It preserves the newer FEL decoder path and the M3 audio-routing and pause/resume changes. This build has not yet been verified on the M3 with webOS 26.
+**Target device and software:** LG OLED77M39LA (M3), webOS 26 (11.2.0), LG firmware **43.22.04 (2026-12-03)**. The TV displays this as the latest installed software on 31 December 2026.
+
+Experimental Kodi 23 alpha build prepared for this configuration. It preserves the newer FEL decoder path and the M3 audio-routing and pause/resume changes. This build has not yet been verified on the M3 with webOS 26.
 
 - Branch: `markus-webos26-test`
 - App ID: `org.markus.kodi.m3test26`
