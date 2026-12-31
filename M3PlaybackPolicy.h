@@ -45,6 +45,21 @@ private:
   std::int64_t m_since{-1};
 };
 
+// A stopped clock or full video queue is expected while the user is paused.
+// Keep the pending FEL access unit; only count consecutive active retries.
+// Saturate at the original threshold to avoid overflow on a real stall.
+constexpr bool FelWaitExpired(unsigned& waited, bool paused, unsigned limit)
+{
+  if (paused)
+  {
+    waited = 0;
+    return false;
+  }
+  if (waited < limit)
+    ++waited;
+  return waited >= limit;
+}
+
 enum class ResumeResult { Waiting, Healthy, Recover, Inconclusive };
 struct Sample
 {

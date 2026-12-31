@@ -1,6 +1,6 @@
-# Kodi M3 Test 1 – webOS 26 (31.12.2026)
+# Kodi M3 Test 2 – webOS 26 (31.12.2026)
 
-**Experimenteller Kodi-23-Alpha-Build für webOS 26.** Die IPK steht nach erfolgreicher ARM-Kompilierung im GitHub-Actions-Artefakt bereit. Tests am M3 mit webOS 26 stehen noch aus. Die webOS-25-Version bleibt unverändert.
+**Experimenteller Kodi-23-Alpha-Build für webOS 26.** Die IPK steht nach erfolgreicher ARM-Kompilierung im GitHub-Actions-Artefakt bereit. Test 1 wurde am M3 mit webOS 26 getestet: Nach längerer normaler Pause trat ein FEL-Clock-Timeout auf. Test 2 behebt die im Code bestätigte Fehlerursache; der erneute Gerätetest steht noch aus. Die webOS-25-Version bleibt unverändert.
 
 Basis und Ziel:
 - Zaku-gif/Kodi-WebOS-FEL-eARC, Tag v11-webos25-poc,
@@ -9,7 +9,7 @@ Basis und Ziel:
   fcb9eae8e1cbda6327230b70a2942eafcaed74f5.
 - Ziel: LG OLED M3, webOS 26 (intern 11.2.0), Firmware 43.22.04, KEF X iO über eARC und Bluetooth.
 - Neue App-ID: org.markus.kodi.m3test26, Anzeigename LG M3 23er Markus-Version (webOS 26).
-  Geplanter Paketname: org.markus.kodi.m3test26_22.90.714_arm.ipk.
+  Geplanter Paketname: org.markus.kodi.m3test26_22.90.715_arm.ipk.
   Die vorhandenen Kodi-Apps werden nicht ersetzt.
 
 ## Was geändert wurde
@@ -41,7 +41,15 @@ Basis und Ziel:
    Ohne aussagekräftige Decoderaktivität erfolgt kein automatischer Eingriff.
    Diagnose: [M3-RESUME]. Ein Standbild *hinter* dem Decoder oder eine
    blockierte Eingabepipeline kann damit nicht sicher erkannt werden.
-5. Persönliche Kennzeichnung (brand.sh): originaler Kodi-Schriftzug mit
+5. Test 2: `SendFelUnits` berücksichtigt den normalen Pausenzustand bei
+   Clock- und BufferFull-Warteversuchen. Das Wartebudget wird während der
+   Pause auf null gesetzt, der ausstehende FEL-Access-Unit bleibt erhalten.
+   Beim Fortsetzen gelten wieder die ursprünglichen Fehlergrenzen
+   (1201 Clock- bzw. 1200 BufferFull-Versuche). Echte Fehler werden
+   weiterhin gemeldet. Die Ursache des separaten eARC-Umschaltgeräuschs
+   ist nicht behoben. Der Hosttest prüft lange Pausen und die beiden
+   Timeout-Grenzen; eine vollständige Wiedergabeprüfung auf dem M3 folgt.
+6. Persönliche Kennzeichnung (brand.sh): originaler Kodi-Schriftzug mit
    dem Zusatz „LG M3 23er Markus-Version“ auf dem LG-App-Startbild, dem
    Kodi-Splash und dem Home-Logo des integrierten Estuary. Die LG-App-Kachel
    trägt den vollständigen Namen mit dem Zusatz „(webOS 26)“; im kleinen Icon steht „M3 23“.
@@ -59,7 +67,7 @@ Basis und Ziel:
    vorab sichern. Nicht in Kodi 22 installieren. Skinshortcuts und andere
    ursprüngliche Abhängigkeiten müssen im Testprofil verfügbar sein.
    Die tatsächliche Laufzeitkompatibilität mit Kodi 23 bleibt zu testen.
-6. Original-FEL/SHVC-Konverter, dessen webOS-26-Decoderpfad und TrueHD-Übertragung
+7. Original-FEL/SHVC-Konverter, dessen webOS-26-Decoderpfad und TrueHD-Übertragung
    bleiben erhalten. Keine funktionale Änderung an Skin-API, TV-Firmware, Jailer-Fix oder
    vorhandenen Profilen. Der Build übernimmt weiterhin den Jailer-Fix aus
    der ursprünglichen v11-Buildkette; bei seinem Dialog nur nach Anleitung
@@ -76,16 +84,16 @@ Kodi-Basis (nicht nochmals anwenden, wenn m3_patch.py bereits lief).
    Die Tag-Dateien, einschließlich Original-Lizenzen, müssen vorhanden sein.
 2. Die Dateien dieses ZIPs in die Repository-Wurzel kopieren, auch den
    versteckten Ordner .github. Die mitgelieferte webos.yml ersetzt den
-   ursprünglichen Workflow: nur manuell startbar, keine Veröffentlichung
+   ursprünglichen Workflow: manuell startbar; Push auf die Workflow-Datei im Test-2-Zweig startet ebenfalls einen Build, keine Veröffentlichung
    eines Releases. Die originalen build.sh, package.sh und probe.py bleiben
    unverändert; der Workflow passt Branding und Paketversion beim Build an.
-3. Unter Actions "Kodi M3 Test 1 (webOS 26)" > Run workflow wählen.
-   Den Zweig markus-webos26-test auswählen. Ausschließlich
+3. Unter Actions "Kodi M3 Test 2 (webOS 26)" > Run workflow wählen.
+   Den Zweig markus-webos26-test2 auswählen. Ausschließlich
    GitHub-hosted Ubuntu-24.04-Runner verwenden, nicht am Fernseher oder
    ungeprüft auf dem eigenen PC ausführen. Das ursprüngliche Setup-Skript
    installiert Abhängigkeiten und entfernt nicht benötigte SDKs auf dem Runner.
 4. Bei erfolgreichem Compile- und Package-Job das Artefakt
-   Kodi-M3-Test1-webOS26 herunterladen und entpacken. Es enthält IPK,
+   Kodi-M3-Test2-webOS26 herunterladen und entpacken. Es enthält IPK,
    Quellcode-Hinweise und SHA256SUMS. Hash nachprüfen.
    Parallel entsteht das separate Skin-Artefakt Estuary-ModV2-M3-23-Test.
 5. Erst danach die IPK als separate App installieren. Vor Erstinstallation
@@ -112,7 +120,7 @@ Kontext muss beim Test trotzdem bestätigt werden.
   benötigten Dateien des gepinnten Kodi-Commits angewendet.
 - git diff --check und git apply --check für den zusätzlichen Patch erfolgreich.
 - C++20-Policy-Tests auf dem Host mit -Wall -Wextra -Werror -pedantic
-  erfolgreich: eARC-Routenmatrix, Wechsel, Pause-/Resume-Watchdog,
+  erfolgreich: eARC-Routenmatrix, Wechsel, Pause-/Resume-Watchdog, FEL-Wartebudget bei langer Pause und aktiven Stalls,
   kein Eingriff ohne Eingabe oder Uhrfortschritt, Reset und einmalige Recovery.
 - Branding auf den Originalbildern des gepinnten Kodi-Commits gerendert
   und visuell geprüft (1080p-Splash, LG-Startbild, 80/130px Icons,

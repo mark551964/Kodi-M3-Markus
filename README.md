@@ -1,13 +1,13 @@
-# LG M3 23er Markus-Version – webOS 26 / Firmware 43.22.04 (Test 1)
+# LG M3 23er Markus-Version – webOS 26 / Firmware 43.22.04 (Test 2)
 
 **Target device and software:** LG OLED77M39LA (M3), webOS 26 (11.2.0), LG firmware **43.22.04 (2026-12-03)**. The TV displays this as the latest installed software on 31 December 2026.
 
-Experimental Kodi 23 alpha build prepared for this configuration. It preserves the newer FEL decoder path and the M3 audio-routing and pause/resume changes. This build has not yet been verified on the M3 with webOS 26.
+Experimental Kodi 23 alpha build prepared for this configuration. It preserves the newer FEL decoder path and the M3 audio-routing and pause/resume changes. Test 2 fixes a reproduced long-pause timeout in the FEL feed path. It retains pending video during pause and preserves the original active-playback stall limits. The fix is covered by host policy tests; on-device validation is still required.
 
-- Branch: `markus-webos26-test`
+- Branch: `markus-webos26-test2`
 - App ID: `org.markus.kodi.m3test26`
-- Package: `org.markus.kodi.m3test26_22.90.714_arm.ipk`
-- [webOS 26 build and downloads](https://github.com/mark551964/Kodi-M3-Markus/actions/runs/52957915933): use **Kodi-M3-Test1-webOS26** after a successful run.
+- Package: `org.markus.kodi.m3test26_22.90.715_arm.ipk`
+- [webOS 26 build and downloads](https://github.com/mark551964/Kodi-M3-Markus/actions/workflows/webos.yml?query=branch%3Amarkus-webos26-test2): use **Kodi-M3-Test2-webOS26** after a successful run.
 - [webOS 25 version (unchanged)](https://github.com/mark551964/Kodi-M3-Markus/tree/markus-webos25-test) remains separate.
 
 See [README-M3-TEST.md](README-M3-TEST.md) for all changes, installation instructions and limitations. The source is based on the exact upstream `v11-webos25-poc` tag, which retains the webOS 26 decoder path. The earlier G4 webOS 26 observations are from upstream v10, not this M3 build. Use the SHA256SUMS from the newly built artifact, not the historical repository snapshot.

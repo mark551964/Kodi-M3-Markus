@@ -27,7 +27,7 @@ patch(cpp, "  SetupBitstreamConverter(videoHint);", """  m_felLive.reset();
     m_felLive = std::make_unique<FelLive>(videoHint, m_webOSVersion);
     if (!m_felLive->ctx) m_felLive.reset();
   }
-  CLog::Log(LOGINFO, "[FEL-DIAG] v11 match={} enabled={} profile={}", felSample,
+  CLog::Log(LOGINFO, "[FEL-DIAG] v11 pause-aware match={} enabled={} profile={}", felSample,
             bool(m_felLive), int(videoHint.dovi.dv_profile));""")
 patch(cpp, "    if (m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)", "    if (!m_felLive && m_videoHint.codec == hint.codec && m_videoHint.hdrType == hint.hdrType)")
 patch(cpp, "  FlushVideoMessages();\\n  if (m_bitstream)".replace("\\n","\n"), """  FlushVideoMessages();
@@ -107,7 +107,13 @@ patch(cpp, start, """bool CMediaPipelineWebOS::SendFelUnits()
 """ + init + """
     if (!CanFeedVideo())
     {
-      if (++f.waited > 1200) { f.Fail("clock timeout"); return true; }
+      // A paused presentation clock is expected to stop. Retain the pending AU
+      // and reset the retry budget until ordinary playback resumes.
+      if (M3Playback::FelWaitExpired(f.waited, m_paused.load(), 1201))
+      {
+        f.Fail("clock timeout");
+        return true;
+      }
       return false;
     }
 """ + send + """
@@ -133,7 +139,8 @@ patch(cpp, start, """bool CMediaPipelineWebOS::SendFelUnits()
       }
       continue;
     }
-    if (result.find("BufferFull") != std::string::npos && ++f.waited < 1200)
+    if (result.find("BufferFull") != std::string::npos &&
+        !M3Playback::FelWaitExpired(f.waited, m_paused.load(), 1200))
       return false;
     f.Fail(result.c_str());
   }

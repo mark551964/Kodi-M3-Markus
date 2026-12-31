@@ -36,6 +36,28 @@ int main()
   assert(!route.Sample(true,true,true,0)); // stable eARC
   assert(!route.Sample(false,true,false,0)); // no restart while loading
 
+  // Match both original clock and BufferFull thresholds; long pauses
+  // must not exhaust the budget or discard the pending access unit.
+  for (unsigned limit : {1200u, 1201u})
+  {
+    unsigned waited = 0;
+    for (unsigned i = 0; i < limit - 1; ++i)
+      assert(!FelWaitExpired(waited, false, limit));
+    assert(waited == limit - 1);
+    for (unsigned i = 0; i < 18000; ++i)
+      assert(!FelWaitExpired(waited, true, limit));
+    assert(waited == 0);
+    // Full budget after resume; keep real sustained stalls detectable.
+    for (unsigned i = 0; i < limit - 1; ++i)
+      assert(!FelWaitExpired(waited, false, limit));
+    assert(FelWaitExpired(waited, false, limit));
+    assert(FelWaitExpired(waited, false, limit));
+    assert(waited == limit);
+    assert(!FelWaitExpired(waited, true, limit));
+    assert(waited == 0);
+    assert(!FelWaitExpired(waited, false, limit));
+  }
+
   ResumeWatch watch;
   watch.Arm({0, 10000, 50, 20});
   assert(watch.Armed());
@@ -60,5 +82,5 @@ int main()
   watch.Arm({0,10000,50,20});
   watch.Cancel();
   assert(watch.Check(stalled) == ResumeResult::Inconclusive);
-  std::cout << "M3 policy tests PASSED (route matrix, restart, resume and cancellation)\n";
+  std::cout << "M3 policy tests PASSED (route matrix, restart, FEL pause/timeout, resume and cancellation)\n";
 }

@@ -1,11 +1,14 @@
-name: Kodi M3 Test 1 (webOS 26)
+name: Kodi M3 Test 2 (webOS 26)
 on:
   workflow_dispatch:
+  push:
+    branches: [markus-webos26-test2]
+    paths: ['.github/workflows/webos.yml']
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: kodi-m3-test1-webos26
+  group: kodi-m3-test2-webos26
   cancel-in-progress: false
 env:
   KODI_SHA: fcb9eae8e1cbda6327230b70a2942eafcaed74f5
@@ -26,14 +29,14 @@ jobs:
           bash -n build.sh
           bash -n package.sh
           bash -n brand.sh
-          python3 -m py_compile m3_patch.py brand-modv2.py package-modv2.py
+          python3 -m py_compile probe.py m3_patch.py brand-modv2.py package-modv2.py
           c++ -std=c++20 -Wall -Wextra -Werror -pedantic -I. m3_policy_test.cpp -o /tmp/m3_policy_test
           /tmp/m3_policy_test
       - uses: actions/cache/restore@v6
         id: bundle
         with:
           path: bundle/kodi.tar
-          key: bundle-m3-test1-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','FelProbe.inc','felshvc.c','felshvc.h','probe.py','m3_patch.py','M3PlaybackPolicy.h','brand.sh','brand-modv2.py','m3_policy_test.cpp','.github/workflows/webos.yml') }}
+          key: bundle-m3-test2-${{ env.KODI_SHA }}-${{ env.SDK_SHA256 }}-${{ hashFiles('build.sh','FelProbe.inc','felshvc.c','felshvc.h','probe.py','m3_patch.py','M3PlaybackPolicy.h','brand.sh','brand-modv2.py','m3_policy_test.cpp','.github/workflows/webos.yml') }}
       - uses: actions/cache/restore@v6
         if: steps.bundle.outputs.cache-hit != 'true'
         id: sdk
@@ -140,7 +143,7 @@ jobs:
       - name: Preserve compiled Kodi before packaging
         uses: actions/upload-artifact@v7
         with:
-          name: Kodi-M3-Test1-webOS26-compiled-fcb9eae
+          name: Kodi-M3-Test2-webOS26-compiled-fcb9eae
           path: bundle/kodi.tar
           overwrite: true
           retention-days: 7
@@ -179,7 +182,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: Kodi-M3-Test1-webOS26-compiled-fcb9eae
+          name: Kodi-M3-Test2-webOS26-compiled-fcb9eae
           path: bundle
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
@@ -188,9 +191,9 @@ jobs:
           npm install --prefix "$HOME/ares" @webos-tools/cli@3.2.6
           export PATH="$HOME/ares/node_modules/.bin:$PATH"
           sed -i 's/org\.zakugif\.kodi\.earc/org.markus.kodi.m3test26/g; s/Kodi eARC Test/LG M3 23er Markus-Version (webOS 26)/g; s/org\[\.\]zakugif\[\.\]kodi\[\.\]earc/org[.]markus[.]kodi[.]m3test26/g' package.sh
-          sed -i 's/tonumber + 11/tonumber + 13/g; s/22.90.712/22.90.714/g' package.sh
+          sed -i 's/tonumber + 11/tonumber + 14/g; s/22.90.712/22.90.715/g' package.sh
           bash package.sh
-          test -s output/org.markus.kodi.m3test26_22.90.714_arm.ipk
+          test -s output/org.markus.kodi.m3test26_22.90.715_arm.ipk
           jq -e '.title=="LG M3 23er Markus-Version (webOS 26)"' output/appinfo.json
           grep -E '(^|/)media/(applaunch_screen[.]png|splash[.]jpg|vendor_logo_markus[.]png)$' "$RUNNER_TEMP/ipk-files.txt" | sort -u
           for asset in applaunch_screen.png splash.jpg vendor_logo_markus.png; do
@@ -198,7 +201,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v7
         with:
-          name: Kodi-M3-Test1-webOS26
+          name: Kodi-M3-Test2-webOS26
           path: output/
           overwrite: true
           if-no-files-found: error
