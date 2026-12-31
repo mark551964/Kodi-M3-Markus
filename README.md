@@ -1,18 +1,18 @@
-# LG M3 23er Markus-Version (Test 1)
+# LG M3 23er Markus-Version – webOS 26 (Test 1)
 
-Experimental personal fork based on the exact v11-webos25-poc tag. See [README-M3-TEST.md](README-M3-TEST.md) for all changes, build instructions and limitations. No official Kodi release.
+Experimental Kodi 23 alpha build for the LG OLED M3 on **webOS 26 (11.2.0)**, firmware 43.22.04. It preserves the newer FEL decoder path and the M3 audio-routing and pause/resume changes. This build has not yet been verified on the M3 with webOS 26.
+
+- Branch: `markus-webos26-test`
+- App ID: `org.markus.kodi.m3test26`
+- Package: `org.markus.kodi.m3test26_22.90.714_arm.ipk`
+- [webOS 26 build and downloads](https://github.com/mark551964/Kodi-M3-Markus/actions/runs/52957915933): use **Kodi-M3-Test1-webOS26** after a successful run.
+- [webOS 25 version (unchanged)](https://github.com/mark551964/Kodi-M3-Markus/tree/markus-webos25-test) remains separate.
+
+See [README-M3-TEST.md](README-M3-TEST.md) for all changes, installation instructions and limitations. The source is based on the exact upstream `v11-webos25-poc` tag, which retains the webOS 26 decoder path. The earlier G4 webOS 26 observations are from upstream v10, not this M3 build. Use the SHA256SUMS from the newly built artifact, not the historical repository snapshot.
 
 ---
 
-Original upstream documentation follows (historical context and credits).
-
-# Experimental v11 for webOS 25 — untested on hardware
-
-This branch builds Kodi FEL 25 Test, ID `org.zakugif.kodi.felprobe25`, version 22.90.712. It installs alongside v10 with a separate profile. No hardware verification of v11 yet. Only v10 on a G4 running webOS 26 produced the observations below.
-
-The FEL gate accepts internal versions 10 and 11. On 10 the app checks readable vdec.bin files for vx_codec and falls back to GStreamer version detection, adapted from [josippapez's gstdovifel.c](https://github.com/josippapez/dts_restore_plus/blob/HEAD/webos25/restore/src/gstdovifel.c). Restricted firmware visibility can produce a wrong guess. Version 11 retains the newer decoder path. Look for [FEL-DIAG] v11 in kodi.log. Audio follows v10. Test with the All Layers and Power Rangers samples before trying a film. Stop on artifacts or hangs.
-
-Build inputs are the root scripts and sources plus [.github/workflows/webos.yml](.github/workflows/webos.yml). The v10 patch snapshots, metadata and checksum are historical only. Use the SHA256SUMS attached to the v11 prerelease. The following v10 documentation is retained for attribution, installation settings and comparison.
+Original upstream v10 documentation follows for historical context and credits.
 
 # Kodi webOS — Dolby Vision FEL + TrueHD Atmos over eARC
 
